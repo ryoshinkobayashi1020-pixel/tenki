@@ -170,14 +170,16 @@ export default function Home() {
     if (!coordinates) return;
     const controller = new AbortController();
     const [latitude, longitude] = coordinates;
+    setLiveWeather(null);
     setWeatherStatus("loading");
-    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7`, { signal: controller.signal })
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,precipitation,rain,showers&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("weather request failed");
         return response.json();
       })
       .then((data) => {
-        const currentCondition = weatherFromCode(data.current.weather_code);
+        const isRaining = Number(data.current.precipitation ?? 0) > 0 || Number(data.current.rain ?? 0) > 0 || Number(data.current.showers ?? 0) > 0;
+        const currentCondition = isRaining ? { icon: "🌧️", label: "雨" } : weatherFromCode(data.current.weather_code);
         setLiveWeather({
           ...place,
           current: {
@@ -242,7 +244,7 @@ export default function Home() {
           <button className="primary-button" onClick={() => setIsAdding(true)}><PlusIcon /> 地域を追加する</button>
           <p className="hint">あとから何か所でも追加できます</p>
         </section>
-      ) : displayPlace ? (
+      ) : place ? (
         <div className="weather-page" id="top">
           <nav className="place-tabs" aria-label="登録した地域">
             {saved.map((id) => {
@@ -252,6 +254,19 @@ export default function Home() {
             <button className="tab-add" onClick={() => setIsAdding(true)} aria-label="地域を追加">＋</button>
           </nav>
 
+          {weatherStatus === "loading" && !displayPlace ? (
+            <section className="loading-card" aria-live="polite">
+              <div className="loading-symbol" aria-hidden="true">☁️</div>
+              <h1>{place.name}の天気を確認中</h1>
+              <p>最新の気象データを読み込んでいます…</p>
+            </section>
+          ) : weatherStatus === "error" && !displayPlace ? (
+            <section className="loading-card error-card" role="alert">
+              <div className="loading-symbol" aria-hidden="true">⚠️</div>
+              <h1>天気を取得できませんでした</h1>
+              <p>通信状況を確認して、画面を読み込み直してください。</p>
+            </section>
+          ) : displayPlace ? <>
           <section className="current-card">
             <div className="place-heading">
               <div><p className="today-label">今日の天気</p><h1>{displayPlace.name}</h1><p>{displayPlace.area} ・ {new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short" }).format(new Date())}</p></div>
@@ -265,8 +280,6 @@ export default function Home() {
                 <div><dt>降水確率</dt><dd>{displayPlace.current.rain}%</dd></div>
               </dl>
             </div>
-            {weatherStatus === "loading" && <p className="status-message" aria-live="polite">最新の天気を読み込んでいます…</p>}
-            {weatherStatus === "error" && <p className="status-message error" role="alert">天気を取得できませんでした。少し待ってから地域を選び直してください。</p>}
             {weatherStatus === "ready" && <p className="advice">最新の気象データを表示しています。外出前に降水確率をご確認ください。</p>}
           </section>
 
@@ -284,6 +297,7 @@ export default function Home() {
               ))}
             </div>
           </section>
+          </> : null}
         </div>
       ) : null}
 
