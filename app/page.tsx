@@ -136,7 +136,6 @@ export default function Home() {
   const [prefecture, setPrefecture] = useState("すべて");
   const [liveWeather, setLiveWeather] = useState<Place | null>(null);
   const [weatherStatus, setWeatherStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [cloudReady, setCloudReady] = useState(false);
 
   const place = PLACES.find((item) => item.id === selected);
   const displayPlace = liveWeather?.id === selected ? liveWeather : place;
@@ -155,25 +154,15 @@ export default function Home() {
     if (!supabase) return;
     const id = deviceId();
     supabase.from("saved_places").select("place_id").eq("device_id", id).then(({ data, error }) => {
-      if (!error && data?.length) {
-        const remote = data.map((row) => row.place_id).filter((placeId) => PLACES.some((place) => place.id === placeId));
-        setSaved(remote);
-        setSelected((current: string) => current || remote[0] || "");
+      if (!error) {
+        const remote = (data ?? []).map((row) => row.place_id).filter((placeId) => PLACES.some((place) => place.id === placeId));
+        const merged = Array.from(new Set([...saved, ...remote]));
+        setSaved(merged);
+        setSelected((current: string) => current || merged[0] || "");
+        if (merged.length) void supabase.from("saved_places").upsert(merged.map((placeId) => ({ device_id: id, place_id: placeId })));
       }
-      if (!error) setCloudReady(true);
     });
   }, []);
-
-  useEffect(() => {
-    if (!cloudReady) return;
-    const supabase = getSupabase();
-    if (!supabase) return;
-    const id = deviceId();
-    void (async () => {
-      await supabase.from("saved_places").delete().eq("device_id", id);
-      if (saved.length) await supabase.from("saved_places").insert(saved.map((placeId) => ({ device_id: id, place_id: placeId })));
-    })();
-  }, [saved, cloudReady]);
 
   useEffect(() => {
     if (!place) return;
@@ -216,11 +205,13 @@ export default function Home() {
   }, [place]);
 
   function addPlace(id: string) {
-    setSaved((items) => [...items, id]);
+    setSaved((items) => items.includes(id) ? items : [...items, id]);
     setSelected(id);
     setIsAdding(false);
     setQuery("");
     setPrefecture("すべて");
+    const supabase = getSupabase();
+    if (supabase) void supabase.from("saved_places").upsert({ device_id: deviceId(), place_id: id });
   }
 
   function removePlace() {
@@ -228,6 +219,8 @@ export default function Home() {
     const next = saved.filter((id) => id !== place.id);
     setSaved(next);
     setSelected(next[0] ?? "");
+    const supabase = getSupabase();
+    if (supabase) void supabase.from("saved_places").delete().eq("device_id", deviceId()).eq("place_id", place.id);
   }
 
   return (
